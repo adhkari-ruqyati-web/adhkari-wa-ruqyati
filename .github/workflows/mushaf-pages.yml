@@ -1,0 +1,37 @@
+name: Publish Mushaf with offline assets
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: mushaf-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare verified Mushaf assets
+        shell: bash
+        run: |
+          mkdir -p public/madinah public/pdfjs
+          cp index.html manifest.json sw.js icon-192.png icon-512.png .nojekyll public/
+          curl --fail --location --retry 2 --max-time 180 https://www.assabile.com/media/pdf-mushaf/medine-hafs/medine-hafs.pdf -o "${RUNNER_TEMP}/madinah.pdf"
+          echo "a03b79e0507e43e4687b9fd32302641ccf0dce25b035881d55af0ecc9d38d17f  ${RUNNER_TEMP}/madinah.pdf" | sha256sum --check
+          split --bytes=8388608 --numeric-suffixes=0 --suffix-length=2 --additional-suffix=.bin "${RUNNER_TEMP}/madinah.pdf" public/madinah/part-
+          test "$(find public/madinah -name '*.bin' | wc -l)" -eq 18
+          for asset in pdf.mjs pdf.worker.mjs; do
+            curl --fail --location --retry 2 --max-time 40 "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/legacy/build/$asset" -o "public/pdfjs/$asset"
+          done
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deploy
