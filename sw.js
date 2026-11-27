@@ -1,5 +1,5 @@
 const cachePrefix = 'adhkari-wa-ruqyati-';
-const cacheName = cachePrefix + '5';
+const cacheName = cachePrefix + '6';
 const assets = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './mushaf-text.gz'];
 
 self.addEventListener('install', event => {
