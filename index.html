@@ -119,13 +119,13 @@ function mushafButton(label, action) {
 
 const mushafStartPages = [1,2,50,77,106,128,151,177,187,208,221,235,249,255,262,267,282,293,305,312,322,332,342,350,359,367,377,385,396,404,411,415,418,428,434,440,446,453,458,467,477,483,489,496,499,502,507,511,515,518,520,523,526,528,531,534,537,542,545,549,551,553,554,556,558,560,562,564,566,568,570,572,574,575,577,578,580,582,583,585,586,587,587,589,590,591,591,592,593,594,595,595,596,596,597,597,598,598,599,599,600,600,601,601,601,602,602,602,603,603,603,604,604,604];
 
-const printedPdfUrl = 'https://www.assabile.com/media/pdf-mushaf/medine-hafs/medine-hafs.pdf';
 const printedPdfDigest = 'a03b79e0507e43e4687b9fd32302641ccf0dce25b035881d55af0ecc9d38d17f';
 const pdfJsBase = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/legacy/build/';
 const printedPdfCache = 'mushaf-madinah-printing';
 const pdfJsFiles = ['pdf.mjs', 'pdf.worker.mjs'].map(name => pdfJsBase + name);
 const printedPdfKey = new URL('madinah-hafs.pdf', location.href).href;
 let printedPdf;
+let printedMushafDownload;
 
 async function openPrintedPdf(data) {
   const pdfjs = await import(pdfJsBase + 'pdf.mjs');
@@ -162,19 +162,7 @@ function showMushaf() {
   const hdTitle = document.createElement('h3');
   hdTitle.textContent = 'الطبعة الخضراء بدقة عالية';
   const hdHelp = document.createElement('p');
-  hdHelp.textContent = 'احفظ المصحف مرة واحدة (١٣٧ ميغابايت) لقراءته على هذا الجهاز دون إنترنت.';
-  const download = document.createElement('a');
-  download.href = printedPdfUrl;
-  download.target = '_blank';
-  download.rel = 'noopener noreferrer';
-  download.textContent = 'تنزيل ملف الطبعة الخضراء';
-  const pickerLabel = document.createElement('label');
-  pickerLabel.htmlFor = 'printed-pdf';
-  pickerLabel.textContent = 'اختر ملف المصحف بعد التنزيل';
-  const picker = document.createElement('input');
-  picker.id = pickerLabel.htmlFor;
-  picker.type = 'file';
-  picker.accept = 'application/pdf,.pdf';
+  hdHelp.textContent = 'تُحمّل الطبعة الخضراء تلقائيًا عند فتحها أول مرة (١٣٧ ميغابايت).';
   const pdfStatus = document.createElement('p');
   pdfStatus.setAttribute('role', 'status');
   const zoom = mushafButton('تكبير الصفحة', () => {
@@ -185,12 +173,9 @@ function showMushaf() {
   zoom.setAttribute('aria-pressed', 'false');
   zoom.hidden = !printedPdf;
   controls.append(zoom);
-  const install = mushafButton('حفظ المصحف للقراءة بدون نت', downloadMushaf);
-  const fallback = document.createElement('details');
-  const fallbackTitle = document.createElement('summary');
-  fallbackTitle.textContent = 'فتح الملف إذا كان محفوظًا على جهازك';
-  fallback.append(fallbackTitle, download, pickerLabel, picker);
-  hd.append(hdTitle, hdHelp, install, pdfStatus, fallback);
+  const retryDownload = mushafButton('إعادة المحاولة', loadPrintedMushaf);
+  retryDownload.hidden = true;
+  hd.append(hdTitle, hdHelp, pdfStatus, retryDownload);
   hd.hidden = Boolean(printedPdf);
   view.replaceChildren(title, hd, label, surah, controls, status, retry, frame);
 
@@ -217,74 +202,51 @@ function showMushaf() {
     }
   }
 
-  async function downloadMushaf() {
-    install.disabled = true;
-    picker.disabled = true;
-    pdfStatus.textContent = 'جارٍ حفظ الطبعة الخضراء…';
-    try {
-      const parts = [];
-      for (let index = 0; index < 18; index++) {
-        const path = './madinah/part-' + String(index).padStart(2, '0') + '.bin';
-        const response = await fetch(path);
-        if (!response.ok) throw new Error('part unavailable');
-        const part = await response.blob();
-        const expectedSize = index < 17 ? 8388608 : 843157;
-        if (part.size !== expectedSize) throw new Error('incomplete part');
-        parts.push(part);
-        pdfStatus.textContent = 'جارٍ حفظ المصحف: ' + arabicNumbers.format(Math.round((index + 1) * 100 / 18)) + '٪';
-      }
-      await cacheAndOpen(new Blob(parts, {type: 'application/pdf'}));
-    } catch {
-      pdfStatus.textContent = 'تعذّر الحفظ. تأكد من الاتصال بالإنترنت واضغط الزر مرة أخرى.';
-    } finally {
-      install.disabled = false;
-      picker.disabled = false;
-    }
-  }
+  async function loadPrintedMushaf() {
+    retryDownload.hidden = true;
+    pdfStatus.textContent = 'جارٍ فتح الطبعة الخضراء…';
 
-  picker.onchange = async () => {
-    const file = picker.files[0];
-    if (!file) return;
-    install.disabled = true;
-    picker.disabled = true;
-    pdfStatus.textContent = 'جارٍ التحقق من الملف…';
     try {
-      await cacheAndOpen(file);
-    } catch {
-      pdfStatus.textContent = 'تعذّر فتح الملف. اختر ملف الطبعة من رابط التنزيل أعلاه.';
-    } finally {
-      picker.value = '';
-      picker.disabled = false;
-      install.disabled = false;
-    }
-  };
-
-  if (!printedPdf && 'caches' in window) {
-    (async () => {
-      let restoring = false;
-      try {
-        const cache = await caches.open(printedPdfCache);
-        const saved = await cache.match(printedPdfKey);
-        if (!saved || !frame.isConnected || picker.disabled || printedPdf) return;
-        restoring = true;
-        picker.disabled = true;
-        install.disabled = true;
-        printedPdf = await openPrintedPdf(await saved.arrayBuffer());
-        if (frame.isConnected) {
+      const cache = await caches.open(printedPdfCache);
+      const saved = await cache.match(printedPdfKey);
+      if (!frame.isConnected || printedPdf) return;
+      if (saved) {
+        try {
+          const pdf = await openPrintedPdf(await saved.arrayBuffer());
+          if (!frame.isConnected) return;
+          printedPdf = pdf;
           hd.hidden = true;
           renderPage(page);
-        }
-      } catch {
-        pdfStatus.textContent = 'تعذّر فتح النسخة المحفوظة. يمكنك اختيار الملف مرة أخرى.';
-      } finally {
-        if (restoring) {
-          picker.disabled = false;
-          install.disabled = false;
+          return;
+        } catch (error) {
+          if (!navigator.onLine) throw error;
         }
       }
-    })();
-  }
+      if (!navigator.onLine) throw new Error('first use requires connection');
 
+      pdfStatus.textContent = 'جارٍ تحميل المصحف وحفظه على جهازك…';
+      if (!printedMushafDownload) {
+        printedMushafDownload = (async () => {
+          const parts = [];
+          for (let index = 0; index < 18; index++) {
+            const path = './madinah/part-' + String(index).padStart(2, '0') + '.bin';
+            const response = await fetch(path);
+            if (!response.ok) throw new Error('part unavailable');
+            const part = await response.blob();
+            if (part.size !== (index < 17 ? 8388608 : 843157)) throw new Error('incomplete part');
+            parts.push(part);
+            pdfStatus.textContent = 'جارٍ تحميل المصحف: ' + arabicNumbers.format(Math.round((index + 1) * 100 / 18)) + '٪';
+          }
+          return new Blob(parts, {type: 'application/pdf'});
+        })().finally(() => { printedMushafDownload = undefined; });
+      }
+      const file = await printedMushafDownload;
+      if (frame.isConnected && !printedPdf) await cacheAndOpen(file);
+    } catch {
+      pdfStatus.textContent = 'تعذّر فتح المصحف. تأكد من الاتصال بالإنترنت ثم أعد المحاولة.';
+      retryDownload.hidden = false;
+    }
+  }
 
   let page;
   function renderPage(number) {
@@ -346,6 +308,7 @@ function showMushaf() {
   const savedSurah = Number(readSetting('mushaf-surah'));
   renderPage(Number.isInteger(savedPage) && savedPage >= 1 && savedPage <= 604
     ? savedPage : mushafStartPages[savedSurah] || 1);
+  if (!printedPdf) loadPrintedMushaf();
   window.scrollTo(0, 0);
 }
 
