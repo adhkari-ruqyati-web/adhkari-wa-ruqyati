@@ -1,6 +1,6 @@
 const cachePrefix = 'adhkari-wa-ruqyati-';
-const cacheName = cachePrefix + '3';
-const assets = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './mushaf-text.gz'];
+const cacheName = cachePrefix + '2';
+const assets = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)));
