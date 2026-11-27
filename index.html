@@ -223,6 +223,7 @@ const printedPdfUrl = 'https://www.assabile.com/media/pdf-mushaf/medine-hafs/med
 const printedPdfDigest = 'a03b79e0507e43e4687b9fd32302641ccf0dce25b035881d55af0ecc9d38d17f';
 const pdfJsBase = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/legacy/build/';
 const printedPdfCache = 'mushaf-madinah-printing';
+const pdfJsFiles = ['pdf.mjs', 'pdf.worker.mjs'].map(name => pdfJsBase + name);
 const printedPdfKey = new URL('madinah-hafs.pdf', location.href).href;
 let printedPdf;
 
@@ -310,8 +311,12 @@ function showMushaf() {
       try {
         const cache = await caches.open(printedPdfCache);
         await cache.put(printedPdfKey, new Response(file, {headers: {'Content-Type': 'application/pdf'}}));
-        pdfStatus.textContent = 'تم حفظ ملف الطبعة الخضراء على الجهاز.';
-      } catch {}
+        await cache.addAll(pdfJsFiles);
+        if (!navigator.serviceWorker.controller) await navigator.serviceWorker.ready;
+        pdfStatus.textContent = 'تم حفظ الطبعة الخضراء للقراءة دون إنترنت.';
+      } catch {
+        pdfStatus.textContent = 'الطبعة مفتوحة. تعذّر تجهيزها للقراءة دون إنترنت.';
+      }
     } catch {
       pdfStatus.textContent = 'تعذّر فتح الملف. اختر ملف الطبعة من رابط التنزيل أعلاه.';
     } finally {

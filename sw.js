@@ -1,5 +1,5 @@
 const cachePrefix = 'adhkari-wa-ruqyati-';
-const cacheName = cachePrefix + '6';
+const cacheName = cachePrefix + '7';
 const assets = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './mushaf-text.gz'];
 
 self.addEventListener('install', event => {
@@ -18,7 +18,16 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || !url.href.startsWith(self.registration.scope)) return;
+  if (request.method !== 'GET') return;
+  if (url.origin === 'https://cdn.jsdelivr.net' &&
+      /^\/npm\/pdfjs-dist@5\.4\.624\/legacy\/build\/pdf(?:\.worker)?\.mjs$/.test(url.pathname)) {
+    event.respondWith((async () => {
+      const cache = await caches.open('mushaf-madinah-printing');
+      return await cache.match(request) || fetch(request);
+    })());
+    return;
+  }
+  if (!url.href.startsWith(self.registration.scope)) return;
 
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
