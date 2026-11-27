@@ -1,6 +1,6 @@
 const cachePrefix = 'adhkari-wa-ruqyati-';
-const cacheName = cachePrefix + '8';
-const assets = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './mushaf-text.gz'];
+const cacheName = cachePrefix + '9';
+const assets = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)));
@@ -24,15 +24,6 @@ self.addEventListener('fetch', event => {
     event.respondWith((async () => {
       const cache = await caches.open('mushaf-madinah-printing');
       return await cache.match(request) || fetch(request);
-    })());
-    return;
-  }
-  if (request.destination === 'image' && url.href.startsWith(
-    'https://raw.githubusercontent.com/Miftah-Fentaw/Quran-Images/cca352724b9f29e326e077ce142172ddd9006368/png/'
-  )) {
-    event.respondWith((async () => {
-      const cache = await caches.open('mushaf-printed-pages-v1');
-      return await cache.match(url.href) || fetch(request);
     })());
     return;
   }
