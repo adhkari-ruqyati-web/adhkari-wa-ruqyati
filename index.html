@@ -233,6 +233,40 @@ async function openPrintedPdf(data) {
   return pdfjs.getDocument({data, isEvalSupported: false}).promise;
 }
 
+const mushafImagesCache = 'mushaf-printed-pages-v1';
+let mushafOfflineJob;
+
+function prepareMushafOffline() {
+  if (mushafOfflineJob) return mushafOfflineJob;
+  mushafOfflineJob = (async () => {
+    const cache = await caches.open(mushafImagesCache);
+    const saved = await cache.keys();
+    const available = new Set(saved.map(request => request.url));
+    const missing = Array.from({length: 604}, (_, i) => mushafPageSource + (i + 1) + '.png')
+      .filter(url => !available.has(url));
+    if (missing.length && !navigator.onLine) return false;
+    let cursor = 0;
+    let failures = 0;
+    await Promise.all(Array.from({length: 6}, async () => {
+      while (cursor < missing.length) {
+        const url = missing[cursor++];
+        try {
+          const response = await fetch(url, {signal: AbortSignal.timeout(20000)});
+          if (!response.ok || !response.headers.get('Content-Type')?.startsWith('image/png')) {
+            throw new Error('Page unavailable');
+          }
+          await cache.put(url, response);
+        } catch {
+          failures++;
+          if (!navigator.onLine) break;
+        }
+      }
+    }));
+    return failures === 0 && cursor === missing.length;
+  })().catch(() => false).finally(() => { mushafOfflineJob = undefined; });
+  return mushafOfflineJob;
+}
+
 function showMushaf() {
   const title = document.createElement('h2');
   title.textContent = 'المصحف الشريف';
@@ -292,7 +326,25 @@ function showMushaf() {
   zoom.hidden = !printedPdf;
   controls.append(zoom);
   hd.append(hdTitle, hdHelp, download, pickerLabel, picker, pdfStatus);
-  view.replaceChildren(title, hd, label, surah, controls, status, retry, frame, textMode, attribution);
+  const offlineStatus = document.createElement('p');
+  offlineStatus.setAttribute('role', 'status');
+  const offlineRetry = mushafButton('متابعة حفظ الصفحات', savePages);
+  offlineRetry.hidden = true;
+  view.replaceChildren(title, hd, label, surah, controls, status, retry, frame,
+    offlineStatus, offlineRetry, textMode, attribution);
+
+  async function savePages() {
+    offlineRetry.hidden = true;
+    offlineStatus.textContent = navigator.onLine
+      ? 'جارٍ حفظ صفحات المصحف للقراءة دون إنترنت…'
+      : 'جارٍ التحقق من الصفحات المحفوظة…';
+    const ready = await prepareMushafOffline();
+    offlineStatus.textContent = ready
+      ? 'صفحات المصحف الـ٦٠٤ محفوظة للقراءة دون إنترنت على هذا الجهاز.'
+      : 'حفظ الصفحات لم يكتمل بعد. القراءة النصية متاحة من الزر أدناه.';
+    offlineRetry.hidden = ready;
+  }
+  savePages();
 
   picker.onchange = async () => {
     const file = picker.files[0];
@@ -394,7 +446,7 @@ function showMushaf() {
     };
     image.onerror = () => {
       if (!image.isConnected) return;
-      status.textContent = 'تعذّر تحميل صورة الصفحة. تأكد من الاتصال بالإنترنت.';
+      status.textContent = 'هذه الصفحة غير متاحة الآن. يمكنك فتح القراءة النصية من الزر أدناه.';
       retry.hidden = false;
     };
     frame.replaceChildren(image);
