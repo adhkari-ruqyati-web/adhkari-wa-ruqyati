@@ -162,7 +162,7 @@ function showMushaf() {
   const hdTitle = document.createElement('h3');
   hdTitle.textContent = 'الطبعة الخضراء بدقة عالية';
   const hdHelp = document.createElement('p');
-  hdHelp.textContent = 'نزّل ملف المصحف (١٣٧ ميغابايت) ثم اختره هنا. يحاول التطبيق حفظه على هذا الجهاز.';
+  hdHelp.textContent = 'احفظ المصحف مرة واحدة (١٣٧ ميغابايت) لقراءته على هذا الجهاز دون إنترنت.';
   const download = document.createElement('a');
   download.href = printedPdfUrl;
   download.target = '_blank';
@@ -185,40 +185,77 @@ function showMushaf() {
   zoom.setAttribute('aria-pressed', 'false');
   zoom.hidden = !printedPdf;
   controls.append(zoom);
-  hd.append(hdTitle, hdHelp, download, pickerLabel, picker, pdfStatus);
+  const install = mushafButton('حفظ المصحف للقراءة بدون نت', downloadMushaf);
+  const fallback = document.createElement('details');
+  const fallbackTitle = document.createElement('summary');
+  fallbackTitle.textContent = 'فتح الملف إذا كان محفوظًا على جهازك';
+  fallback.append(fallbackTitle, download, pickerLabel, picker);
+  hd.append(hdTitle, hdHelp, install, pdfStatus, fallback);
   hd.hidden = Boolean(printedPdf);
   view.replaceChildren(title, hd, label, surah, controls, status, retry, frame);
+
+  async function cacheAndOpen(file) {
+    if (file.size !== 143449493) throw new Error('wrong edition');
+    const data = await file.arrayBuffer();
+    const check = await crypto.subtle.digest('SHA-256', data);
+    const digest = Array.from(new Uint8Array(check), byte => byte.toString(16).padStart(2, '0')).join('');
+    if (digest !== printedPdfDigest) throw new Error('wrong edition');
+    printedPdf = await openPrintedPdf(data);
+    if (!frame.isConnected) return;
+    renderPage(page);
+    hd.hidden = false;
+    hd.replaceChildren(pdfStatus);
+    pdfStatus.textContent = 'تم فتح الطبعة الخضراء.';
+    try {
+      const cache = await caches.open(printedPdfCache);
+      await cache.put(printedPdfKey, new Response(file, {headers: {'Content-Type': 'application/pdf'}}));
+      await cache.addAll(pdfJsFiles);
+      if (!navigator.serviceWorker.controller) await navigator.serviceWorker.ready;
+      pdfStatus.textContent = 'تم حفظ الطبعة الخضراء للقراءة دون إنترنت.';
+    } catch {
+      pdfStatus.textContent = 'الطبعة مفتوحة. تعذّر تجهيزها للقراءة دون إنترنت.';
+    }
+  }
+
+  async function downloadMushaf() {
+    install.disabled = true;
+    picker.disabled = true;
+    pdfStatus.textContent = 'جارٍ حفظ الطبعة الخضراء…';
+    try {
+      const parts = [];
+      for (let index = 0; index < 18; index++) {
+        const path = './madinah/part-' + String(index).padStart(2, '0') + '.bin';
+        const response = await fetch(path);
+        if (!response.ok) throw new Error('part unavailable');
+        const part = await response.blob();
+        const expectedSize = index < 17 ? 8388608 : 843157;
+        if (part.size !== expectedSize) throw new Error('incomplete part');
+        parts.push(part);
+        pdfStatus.textContent = 'جارٍ حفظ المصحف: ' + arabicNumbers.format(Math.round((index + 1) * 100 / 18)) + '٪';
+      }
+      await cacheAndOpen(new Blob(parts, {type: 'application/pdf'}));
+    } catch {
+      pdfStatus.textContent = 'تعذّر الحفظ. تأكد من الاتصال بالإنترنت واضغط الزر مرة أخرى.';
+    } finally {
+      install.disabled = false;
+      picker.disabled = false;
+    }
+  }
 
   picker.onchange = async () => {
     const file = picker.files[0];
     if (!file) return;
+    install.disabled = true;
     picker.disabled = true;
     pdfStatus.textContent = 'جارٍ التحقق من الملف…';
     try {
-      if (file.size !== 143449493) throw new Error('wrong edition');
-      const data = await file.arrayBuffer();
-      const check = await crypto.subtle.digest('SHA-256', data);
-      const digest = Array.from(new Uint8Array(check), byte => byte.toString(16).padStart(2, '0')).join('');
-      if (digest !== printedPdfDigest) throw new Error('wrong edition');
-      printedPdf = await openPrintedPdf(data);
-      renderPage(page);
-      hd.hidden = false;
-      hd.replaceChildren(pdfStatus);
-      pdfStatus.textContent = 'تم فتح الطبعة الخضراء.';
-      try {
-        const cache = await caches.open(printedPdfCache);
-        await cache.put(printedPdfKey, new Response(file, {headers: {'Content-Type': 'application/pdf'}}));
-        await cache.addAll(pdfJsFiles);
-        if (!navigator.serviceWorker.controller) await navigator.serviceWorker.ready;
-        pdfStatus.textContent = 'تم حفظ الطبعة الخضراء للقراءة دون إنترنت.';
-      } catch {
-        pdfStatus.textContent = 'الطبعة مفتوحة. تعذّر تجهيزها للقراءة دون إنترنت.';
-      }
+      await cacheAndOpen(file);
     } catch {
       pdfStatus.textContent = 'تعذّر فتح الملف. اختر ملف الطبعة من رابط التنزيل أعلاه.';
     } finally {
       picker.value = '';
       picker.disabled = false;
+      install.disabled = false;
     }
   };
 
@@ -231,6 +268,7 @@ function showMushaf() {
         if (!saved || !frame.isConnected || picker.disabled || printedPdf) return;
         restoring = true;
         picker.disabled = true;
+        install.disabled = true;
         printedPdf = await openPrintedPdf(await saved.arrayBuffer());
         if (frame.isConnected) {
           hd.hidden = true;
@@ -239,7 +277,10 @@ function showMushaf() {
       } catch {
         pdfStatus.textContent = 'تعذّر فتح النسخة المحفوظة. يمكنك اختيار الملف مرة أخرى.';
       } finally {
-        if (restoring) picker.disabled = false;
+        if (restoring) {
+          picker.disabled = false;
+          install.disabled = false;
+        }
       }
     })();
   }
